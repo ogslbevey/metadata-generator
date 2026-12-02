@@ -1,19 +1,32 @@
+# Locally:  cp .env.example .env  (fill in values)  &&  docker compose up -d --build
+volumes:
+  garage-meta:
+  garage-data:
+
 services:
   garage:
     build:
       context: ./server
       dockerfile: Dockerfile
     container_name: garage
-    volumes:
-      - ./garage.toml:/etc/garage.toml
-      - ./meta:/var/lib/garage/meta
-      - ./data:/var/lib/garage/data
     restart: unless-stopped
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?set GARAGE_RPC_SECRET in .env}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?set GARAGE_ADMIN_TOKEN in .env}
+      GARAGE_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?set GARAGE_ACCESS_KEY in .env}
+      GARAGE_SECRET_KEY: ${GARAGE_SECRET_KEY:?set GARAGE_SECRET_KEY in .env}
+      GARAGE_BUCKET: ${GARAGE_BUCKET:-ckan}
+      GARAGE_CAPACITY: ${GARAGE_CAPACITY:-1G}
+      GARAGE_PUBLIC_DOMAIN: ${GARAGE_PUBLIC_DOMAIN:-}
+    volumes:
+      - ./server/garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
     ports:
-      - 3900:3900
-      - 3901:3901
-      - 3902:3902
-      - 3903:3903
+      - 3900:3900 # S3 API
+      - 3901:3901 # RPC
+      - 3902:3902 # S3 website
+      - 3903:3903 # admin API
 
   webui:
     build:
@@ -21,10 +34,16 @@ services:
       dockerfile: Dockerfile
     container_name: garage-webui
     restart: unless-stopped
+    depends_on:
+      - garage
     volumes:
-      - ./garage.toml:/etc/garage.toml:ro
+      - ./server/garage.toml:/etc/garage.toml:ro
     ports:
       - 3909:3909
     environment:
       API_BASE_URL: "http://garage:3903"
       S3_ENDPOINT_URL: "http://garage:3900"
+      S3_REGION: garage
+      API_ADMIN_KEY: ${GARAGE_ADMIN_TOKEN}
+      # username:bcrypt-hash  (htpasswd -nbBC 10 admin 'password'), escape $ as $$
+      AUTH_USER_PASS: ${WEBUI_AUTH_USER_PASS:-}
